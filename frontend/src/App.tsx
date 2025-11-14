@@ -1,13 +1,14 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
-import AuthPage from './pages/AuthPage';
-import DashboardPage from './pages/DashboardPage';
-import SlotsPage from './pages/SlotsPage';
-import LotteryPage from './pages/LotteryPage';
-import TransactionsPage from './pages/TransactionsPage';
-import AdminPage from './pages/AdminPage';
-import ProtectedRoute from './routes/ProtectedRoute';
-import AdminRoute from './routes/AdminRoute';
-import AppLayout from './components/layout/AppLayout';
+import { Navigate, Route, Routes } from "react-router-dom";
+import AuthPage from "./pages/AuthPage";
+import DashboardPage from "./pages/DashboardPage";
+import SlotsPage from "./pages/SlotsPage";
+import LotteryPage from "./pages/LotteryPage";
+import TransactionsPage from "./pages/TransactionsPage";
+import AdminPage from "./pages/AdminPage";
+import AdminControlCenterPage from "./pages/AdminControlCenterPage";
+import ProtectedRoute from "./routes/ProtectedRoute";
+import AdminRoute from "./routes/AdminRoute";
+import AppLayout from "./components/layout/AppLayout";
 
 function App() {
   return (
@@ -21,6 +22,10 @@ function App() {
           <Route path="transactions" element={<TransactionsPage />} />
           <Route element={<AdminRoute />}>
             <Route path="admin" element={<AdminPage />} />
+            <Route
+              path="admin/control-center"
+              element={<AdminControlCenterPage />}
+            />
           </Route>
         </Route>
       </Route>

@@ -1,4 +1,4 @@
-export type UserRole = 'user' | 'admin';
+export type UserRole = "user" | "admin";
 
 export interface UserProfile {
   id: number;
@@ -21,7 +21,7 @@ export interface AuthResponse {
 
 export interface Transaction {
   id: number;
-  type: 'deposit' | 'withdrawal' | 'bet' | 'win' | 'refund' | 'adjustment';
+  type: "deposit" | "withdrawal" | "bet" | "win" | "refund" | "adjustment";
   amount: number;
   balanceBefore: number;
   balanceAfter: number;
@@ -38,6 +38,8 @@ export interface SlotGame {
   rtpPercentage: number;
   minBet: number;
   maxBet: number;
+  currency?: string;
+  isActive?: boolean;
   reels: number;
   paylines: number;
   jackpotAmount: number;
@@ -80,4 +82,65 @@ export interface AnalyticsOverview {
   activeGames: number;
   openDraws: number;
   volume: number;
+}
+
+export interface FinanceRequest {
+  id: number;
+  userId: number;
+  type: "deposit" | "withdrawal";
+  amount: number;
+  method: string;
+  referenceId?: string | null;
+  status: "pending" | "approved" | "rejected";
+  approvalStage: "none" | "stage_one" | "stage_two";
+  requiredApprovals: number;
+  thresholdAmount?: number | null;
+  firstApproverId?: number | null;
+  secondApproverId?: number | null;
+  reviewNote?: string | null;
+  reviewedAt?: string | null;
+  user?: {
+    id: number;
+    username: string;
+    email: string;
+  } | null;
+}
+
+export interface JackpotPool {
+  id: number;
+  name: string;
+  scope: "per_slot" | "global";
+  slotGameId?: number | null;
+  currentAmount: number;
+  baseAmount: number;
+  capAmount?: number | null;
+  incrementRule?: Record<string, unknown> | null;
+  lastResetAt?: string | null;
+  slotGame?: {
+    id: number;
+    name: string;
+  } | null;
+}
+
+export interface ControlCenterSnapshot {
+  stats: {
+    activeUsers: number;
+    pendingFinance: number;
+    openDraws: number;
+  };
+  users: Array<{
+    id: number;
+    username: string;
+    email: string;
+    status: string;
+    role: string;
+    createdAt: string;
+  }>;
+  slotGames: SlotGame[];
+  draws: LotteryDraw[];
+  finance: {
+    deposits: FinanceRequest[];
+    withdrawals: FinanceRequest[];
+  };
+  jackpots: JackpotPool[];
 }

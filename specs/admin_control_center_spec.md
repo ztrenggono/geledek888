@@ -55,7 +55,8 @@ Role-based permissions are enforced via backend policies and reflected in the UI
 - Toggle control per game; disabled games hidden from players instantly (websocket event to invalidate caches).
 
 ### 4.6 Jackpot Management
-- Fields for base amount, progressive increment, cap, seed time.
+- Supports **per-slot jackpots by default** with an optional global pool toggle (global payouts split across enabled games); widget requires admins to declare the scope before editing amounts.
+- Fields for base amount, progressive increment, cap, seed time, and scope.
 - Trigger manual reset/seed actions with confirmation.
 
 ### 4.7 Draw Execution & Winning Numbers
@@ -65,11 +66,12 @@ Role-based permissions are enforced via backend policies and reflected in the UI
 
 ### 4.8 Withdrawal Requests (Approve/Reject)
 - Queue showing pending withdrawals with amount, user, payment channel, KYC status.
+- **Four-eyes approval**: requests above the configurable threshold (finance setting) require two distinct admins to sign off; UI shows stage (Reviewer 1/2) and locks second approval to a different account.
 - Actions require note input; status transitions broadcast to finance logs and notify users.
 
 ### 4.9 Deposit Requests (Approve/Reject)
 - Similar queue but referencing deposit proofs.
-- Supports bulk approval where allowed by policy.
+- Bulk approval allowed only for requests below the four-eyes threshold; high-value deposits follow the same dual-approval process as withdrawals.
 
 ### 4.10 Cross-Cutting Requirements
 - Every widget exposes quick filters/search.
@@ -97,9 +99,9 @@ Admin Login → Admin Dashboard → Control Center
 Individual flows reference existing services:
 - **Account Ban**: fetch user → choose action → provide reason → confirm → update `users.status` + log.
 - **RTP Update**: open game settings → adjust value → validation → save → bump version + notify game servers.
-- **Jackpot Update**: edit amount/cap → confirm → update `jackpots` table → push to live game instances.
-- **Draw Execution**: select draw → double confirm → backend generates results/payouts → admin inputs/publishes winning numbers → players notified.
-- **Finance Approvals**: select request → view detail drawer (history, KYC) → approve/reject with note → transaction status updated + user notified.
+- **Jackpot Update**: choose scope (per-slot/global) → edit amount/cap → confirm → update `jackpots` table → push to live game instances.
+- **Draw Execution**: select draw → double confirm → backend generates results and triggers automatic payouts (unless manual override is enabled) → admin inputs/publishes winning numbers → players notified.
+- **Finance Approvals**: select request → view detail drawer (history, KYC) → approve/reject with note; high-value items move to stage 2 for a second admin before the transaction status updates + user notified.
 
 ## 7. UI & UX Considerations
 - Split screen layout:
@@ -126,6 +128,7 @@ Individual flows reference existing services:
 | Deposit approvals | POST | `/api/admin/finance/deposits/:id/decision` | same as above | same as above |
 
 All endpoints require admin JWT, 2FA verification token (header) for destructive actions, and emit events to `admin_action_logs`.
+Finance endpoints also enforce threshold-based dual approvals (backend tracks current stage and prevents the same admin from completing both approvals).
 
 ## 9. Database Schema
 
@@ -165,6 +168,7 @@ Tracks revisions for RTP/bet settings.
 #### `jackpots`
 - `id (PK)`
 - `game_id (FK slot_games)`
+- `scope ENUM('PER_SLOT','GLOBAL') DEFAULT 'PER_SLOT'`
 - `current_amount NUMERIC`
 - `base_amount NUMERIC`
 - `cap_amount NUMERIC`
@@ -193,6 +197,11 @@ Tracks revisions for RTP/bet settings.
 Existing table extended with:
 - `type ENUM('DEPOSIT','WITHDRAWAL')`
 - `status ENUM('PENDING','APPROVED','REJECTED')`
+- `approval_stage ENUM('NONE','STAGE_ONE','STAGE_TWO')`
+- `required_approvals SMALLINT DEFAULT 1`
+- `threshold_amount NUMERIC` (cached snapshot of policy when request created)
+- `first_approver_id UUID`
+- `second_approver_id UUID`
 - `reviewed_by UUID`
 - `review_note TEXT`
 - `reviewed_at TIMESTAMP`
@@ -232,7 +241,7 @@ Existing table extended with:
 ## 12. Edge Cases & Error Handling
 - Prevent concurrent edits by using ETag/version headers; backend returns `409 Conflict` when stale.
 - Safeguard against lowering max bet below active wagers by validating outstanding sessions.
-- Disallow draw execution if prerequisites (ticket sales closed, RNG ready) are not met.
+- Disallow draw execution if prerequisites (ticket sales closed, RNG ready) are not met; enforce SLA so winning numbers are published within 3 minutes (absolute cap 5 minutes) after execution, otherwise alert ops.
 - Ensure finance approvals fail fast if user is banned/suspended.
 
 ## 13. Testing Strategy
@@ -245,12 +254,11 @@ Existing table extended with:
 - Feature flag `admin_control_center` to restrict release to internal accounts first.
 - Run DB migrations for new tables/columns (`slot_game_versions`, `admin_action_logs`, extensions to `transaction_requests`).
 - Backfill audit logs for existing actions if feasible.
+- Configure jackpot scope defaults and finance approval thresholds via env/config management before enabling the screen.
 - Provide training docs for admin teams before general availability.
 
-## 15. Open Questions
-1. Should jackpots be global or per-slot only? (affects DB relationships.)
-2. Do finance admins need multi-approval (4-eyes) for large transactions?
-3. Is there an SLA for publishing winning numbers after draw execution?
-4. Should draw execution trigger automatic payouts or require manual confirmation?
-
-Answering these will finalize behaviour before implementation.
+## 15. Resolved Decisions
+1. **Jackpot Scope**: per-slot by default with optional global pools selectable per jackpot.
+2. **Finance Controls**: enforce four-eyes approval for deposits/withdrawals above the configured threshold.
+3. **Draw SLA**: winning numbers must be published within 3 minutes (hard stop 5 minutes) after execution.
+4. **Payout Mode**: draw execution triggers automatic payouts by default, with an optional manual confirmation mode for exceptional cases.

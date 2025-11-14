@@ -1,18 +1,21 @@
-const { Prisma } = require('@prisma/client');
-const prisma = require('../lib/prisma');
-const { getIO } = require('../lib/socket');
-const { serializeSlotGame, formatDecimal } = require('../utils/serializers');
-const { notFound, badRequest } = require('../utils/errors');
+const { Prisma } = require("@prisma/client");
+const prisma = require("../lib/prisma");
+const { getIO } = require("../lib/socket");
+const { serializeSlotGame, formatDecimal } = require("../utils/serializers");
+const { notFound, badRequest } = require("../utils/errors");
 
 const fallbackSymbols = [
-  { key: 'wild', label: 'Wild', multiplier: 10, weight: 1 },
-  { key: 'seven', label: 'Seven', multiplier: 6, weight: 2 },
-  { key: 'star', label: 'Star', multiplier: 4, weight: 3 },
-  { key: 'fruit', label: 'Fruit', multiplier: 2, weight: 5 }
+  { key: "wild", label: "Wild", multiplier: 10, weight: 1 },
+  { key: "seven", label: "Seven", multiplier: 6, weight: 2 },
+  { key: "star", label: "Star", multiplier: 4, weight: 3 },
+  { key: "fruit", label: "Fruit", multiplier: 2, weight: 5 },
 ];
 
 const pickSymbol = (symbols) => {
-  const totalWeight = symbols.reduce((sum, symbol) => sum + (symbol.weight || 1), 0);
+  const totalWeight = symbols.reduce(
+    (sum, symbol) => sum + (symbol.weight || 1),
+    0,
+  );
   let random = Math.random() * totalWeight;
   for (const symbol of symbols) {
     random -= symbol.weight || 1;
@@ -24,7 +27,8 @@ const pickSymbol = (symbols) => {
 };
 
 const evaluateSpin = (symbols, reels, betValue) => {
-  const configuration = Array.isArray(symbols) && symbols.length ? symbols : fallbackSymbols;
+  const configuration =
+    Array.isArray(symbols) && symbols.length ? symbols : fallbackSymbols;
   const result = [];
   for (let i = 0; i < reels; i += 1) {
     result.push(pickSymbol(configuration).key);
@@ -51,61 +55,74 @@ const evaluateSpin = (symbols, reels, betValue) => {
 };
 
 const getActiveGames = async () => {
-  const games = await prisma.slotGame.findMany({ where: { isActive: true }, orderBy: { createdAt: 'asc' } });
+  const games = await prisma.slotGame.findMany({
+    where: { isActive: true, deletedAt: null },
+    orderBy: { createdAt: "asc" },
+  });
   return games.map(serializeSlotGame);
 };
 
 const getGameById = async (id) => {
-  const game = await prisma.slotGame.findFirst({ where: { id: Number(id), isActive: true } });
+  const game = await prisma.slotGame.findFirst({
+    where: { id: Number(id), isActive: true, deletedAt: null },
+  });
   if (!game) {
-    throw notFound('Slot game not found');
+    throw notFound("Slot game not found");
   }
   return serializeSlotGame(game);
 };
 
 const spinSlot = async (userId, gameId, betAmount) => {
   const betDecimal = new Prisma.Decimal(betAmount);
-  const game = await prisma.slotGame.findFirst({ where: { id: gameId, isActive: true } });
+  const game = await prisma.slotGame.findFirst({
+    where: { id: gameId, isActive: true, deletedAt: null },
+  });
   if (!game) {
-    throw notFound('Slot game not available');
+    throw notFound("Slot game not available");
   }
   if (betDecimal.lessThan(game.minBet) || betDecimal.greaterThan(game.maxBet)) {
-    throw badRequest('Bet amount outside allowed range');
+    throw badRequest("Bet amount outside allowed range");
   }
   const outcome = evaluateSpin(game.symbols, game.reels, betDecimal);
   const result = await prisma.$transaction(async (tx) => {
-    const user = await tx.user.findUnique({ where: { id: userId }, select: { balance: true } });
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { balance: true },
+    });
     if (!user || user.balance.lessThan(betDecimal)) {
-      throw badRequest('Insufficient balance');
+      throw badRequest("Insufficient balance");
     }
     const balanceBefore = user.balance;
     let balanceAfter = balanceBefore.sub(betDecimal);
     await tx.transaction.create({
       data: {
         userId,
-        type: 'bet',
+        type: "bet",
         amount: betDecimal,
         balanceBefore,
         balanceAfter,
-        status: 'completed',
-        description: `Slot bet on ${game.name}`
-      }
+        status: "completed",
+        description: `Slot bet on ${game.name}`,
+      },
     });
     if (outcome.winDecimal.greaterThan(0)) {
       balanceAfter = balanceAfter.add(outcome.winDecimal);
       await tx.transaction.create({
         data: {
           userId,
-          type: 'win',
+          type: "win",
           amount: outcome.winDecimal,
           balanceBefore: balanceBefore.sub(betDecimal),
           balanceAfter,
-          status: 'completed',
-          description: `Slot win on ${game.name}`
-        }
+          status: "completed",
+          description: `Slot win on ${game.name}`,
+        },
       });
     }
-    await tx.user.update({ where: { id: userId }, data: { balance: balanceAfter } });
+    await tx.user.update({
+      where: { id: userId },
+      data: { balance: balanceAfter },
+    });
     const record = await tx.slotGameRecord.create({
       data: {
         userId,
@@ -115,14 +132,14 @@ const spinSlot = async (userId, gameId, betAmount) => {
         result: outcome.result,
         balanceBefore,
         balanceAfter,
-        isJackpot: outcome.jackpot
-      }
+        isJackpot: outcome.jackpot,
+      },
     });
     return record;
   });
 
   try {
-    getIO().to(`user:${userId}`).emit('balance:update');
+    getIO().to(`user:${userId}`).emit("balance:update");
   } catch (error) {
     // Socket not initialized
   }
@@ -132,16 +149,16 @@ const spinSlot = async (userId, gameId, betAmount) => {
     winAmount: formatDecimal(result.winAmount),
     isJackpot: result.isJackpot,
     recordId: result.id,
-    balanceAfter: formatDecimal(result.balanceAfter)
+    balanceAfter: formatDecimal(result.balanceAfter),
   };
 };
 
 const getPlayerHistory = async (userId, limit = 20) => {
   const records = await prisma.slotGameRecord.findMany({
     where: { userId },
-    orderBy: { playedAt: 'desc' },
+    orderBy: { playedAt: "desc" },
     take: limit,
-    include: { slotGame: true }
+    include: { slotGame: true },
   });
   return records.map((record) => ({
     id: record.id,
@@ -149,21 +166,21 @@ const getPlayerHistory = async (userId, limit = 20) => {
     betAmount: formatDecimal(record.betAmount),
     winAmount: formatDecimal(record.winAmount),
     isJackpot: record.isJackpot,
-    playedAt: record.playedAt
+    playedAt: record.playedAt,
   }));
 };
 
 const getLeaderboard = async (gameId, limit = 10) => {
   const records = await prisma.slotGameRecord.findMany({
     where: { slotGameId: gameId },
-    orderBy: { winAmount: 'desc' },
+    orderBy: { winAmount: "desc" },
     take: limit,
-    include: { user: { select: { username: true } } }
+    include: { user: { select: { username: true } } },
   });
   return records.map((record) => ({
     username: record.user?.username,
     winAmount: formatDecimal(record.winAmount),
-    playedAt: record.playedAt
+    playedAt: record.playedAt,
   }));
 };
 
@@ -172,5 +189,5 @@ module.exports = {
   getGameById,
   spinSlot,
   getPlayerHistory,
-  getLeaderboard
+  getLeaderboard,
 };
