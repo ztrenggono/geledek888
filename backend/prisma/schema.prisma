@@ -1,0 +1,272 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum UserStatus {
+  active
+  suspended
+  banned
+}
+
+enum TransactionType {
+  deposit
+  withdrawal
+  bet
+  win
+  refund
+  adjustment
+}
+
+enum TransactionStatus {
+  pending
+  completed
+  failed
+  cancelled
+}
+
+enum LotteryStatus {
+  upcoming
+  open
+  closed
+  drawn
+  completed
+}
+
+enum TicketStatus {
+  active
+  checked
+  claimed
+}
+
+enum WithdrawalStatus {
+  pending
+  approved
+  rejected
+  paid
+}
+
+enum AdminAction {
+  user_update
+  balance_adjustment
+  slot_update
+  lottery_update
+  withdrawal_review
+  system_setting
+}
+
+model User {
+  id                Int                   @id @default(autoincrement())
+  username          String                @unique
+  email             String                @unique
+  passwordHash      String                @map("password_hash")
+  fullName          String?               @map("full_name")
+  phoneNumber       String?               @map("phone_number")
+  balance           Decimal               @default(0.00) @db.Decimal(15, 2)
+  role              UserRole              @default(user)
+  status            UserStatus            @default(active)
+  emailVerified     Boolean               @default(false) @map("email_verified")
+  twoFactorEnabled  Boolean               @default(false) @map("two_factor_enabled")
+  twoFactorSecret   String?               @map("two_factor_secret")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+  lastLogin         DateTime?             @map("last_login")
+
+  transactions      Transaction[]
+  slotRecords       SlotGameRecord[]
+  lotteryTickets    LotteryTicket[]
+  withdrawals       WithdrawalRequest[]
+  refreshTokens     RefreshToken[]
+  verificationTokens EmailVerificationToken[]
+  passwordResets    PasswordResetToken[]
+  adminLogs         AdminLog[]
+}
+
+model Transaction {
+  id             Int               @id @default(autoincrement())
+  userId         Int               @map("user_id")
+  type           TransactionType
+  amount         Decimal           @db.Decimal(15, 2)
+  balanceBefore  Decimal           @map("balance_before") @db.Decimal(15, 2)
+  balanceAfter   Decimal           @map("balance_after") @db.Decimal(15, 2)
+  status         TransactionStatus @default(pending)
+  paymentMethod  String?           @map("payment_method")
+  referenceId    String?           @map("reference_id")
+  description    String?
+  createdAt      DateTime          @default(now()) @map("created_at")
+  processedAt    DateTime?         @map("processed_at")
+
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+model SlotGame {
+  id             Int              @id @default(autoincrement())
+  name           String
+  slug           String           @unique
+  description    String?
+  theme          String?
+  rtpPercentage  Decimal          @map("rtp_percentage") @db.Decimal(5, 2)
+  minBet         Decimal          @map("min_bet") @db.Decimal(10, 2)
+  maxBet         Decimal          @map("max_bet") @db.Decimal(10, 2)
+  reels          Int              @default(5)
+  paylines       Int              @default(20)
+  symbols        Json?
+  jackpotAmount  Decimal          @map("jackpot_amount") @default(0.00) @db.Decimal(15, 2)
+  isActive       Boolean          @map("is_active") @default(true)
+  imageUrl       String?          @map("image_url")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  records        SlotGameRecord[]
+
+  @@index([isActive])
+}
+
+model SlotGameRecord {
+  id            Int       @id @default(autoincrement())
+  userId        Int       @map("user_id")
+  slotGameId    Int?      @map("slot_game_id")
+  betAmount     Decimal   @map("bet_amount") @db.Decimal(10, 2)
+  winAmount     Decimal   @map("win_amount") @default(0.00) @db.Decimal(10, 2)
+  result        Json?
+  balanceBefore Decimal    @map("balance_before") @db.Decimal(15, 2)
+  balanceAfter  Decimal    @map("balance_after") @db.Decimal(15, 2)
+  isJackpot     Boolean    @map("is_jackpot") @default(false)
+  playedAt      DateTime   @default(now()) @map("played_at")
+
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slotGame      SlotGame?  @relation(fields: [slotGameId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([slotGameId])
+  @@index([playedAt])
+}
+
+model LotteryDraw {
+  id              Int            @id @default(autoincrement())
+  name            String
+  description     String?
+  ticketPrice     Decimal        @map("ticket_price") @db.Decimal(10, 2)
+  jackpotAmount   Decimal        @map("jackpot_amount") @db.Decimal(15, 2)
+  numberRangeMin  Int            @map("number_range_min")
+  numberRangeMax  Int            @map("number_range_max")
+  numbersToPick   Int            @map("numbers_to_pick")
+  drawDate        DateTime       @map("draw_date")
+  status          LotteryStatus  @default(upcoming)
+  winningNumbers  Json?          @map("winning_numbers")
+  totalTickets    Int            @map("total_tickets_sold") @default(0)
+  totalPrizePool  Decimal        @map("total_prize_pool") @default(0.00) @db.Decimal(15, 2)
+  createdAt       DateTime       @default(now()) @map("created_at")
+  drawnAt         DateTime?      @map("drawn_at")
+
+  tickets         LotteryTicket[]
+
+  @@index([drawDate])
+  @@index([status])
+}
+
+model LotteryTicket {
+  id              Int         @id @default(autoincrement())
+  userId          Int         @map("user_id")
+  lotteryDrawId   Int         @map("lottery_draw_id")
+  ticketNumber    String      @map("ticket_number") @unique
+  selectedNumbers Json        @map("selected_numbers")
+  purchaseAmount  Decimal     @map("purchase_amount") @db.Decimal(10, 2)
+  winningAmount   Decimal     @map("winning_amount") @default(0.00) @db.Decimal(15, 2)
+  matchedNumbers  Int         @map("matched_numbers") @default(0)
+  isWinner        Boolean     @map("is_winner") @default(false)
+  status          TicketStatus @default(active)
+  purchasedAt     DateTime    @default(now()) @map("purchased_at")
+  checkedAt       DateTime?   @map("checked_at")
+
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  draw            LotteryDraw  @relation(fields: [lotteryDrawId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([lotteryDrawId])
+}
+
+model WithdrawalRequest {
+  id             Int              @id @default(autoincrement())
+  userId         Int              @map("user_id")
+  amount         Decimal          @db.Decimal(15, 2)
+  method         String
+  status         WithdrawalStatus @default(pending)
+  notes          String?
+  referenceId    String?          @map("reference_id")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  reviewedAt     DateTime?        @map("reviewed_at")
+  reviewedBy     Int?             @map("reviewed_by")
+
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+}
+
+model AdminLog {
+  id        Int         @id @default(autoincrement())
+  adminId   Int         @map("admin_id")
+  action    AdminAction
+  entity    String?
+  entityId  Int?        @map("entity_id")
+  metadata  Json?
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  admin     User        @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+}
+
+model Setting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+}
+
+model RefreshToken {
+  id         Int       @id @default(autoincrement())
+  tokenHash  String    @unique @map("token_hash")
+  userId     Int       @map("user_id")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model EmailVerificationToken {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  userId    Int      @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PasswordResetToken {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  userId    Int      @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
